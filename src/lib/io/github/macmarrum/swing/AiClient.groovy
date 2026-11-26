@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026  macmarrum (at) outlook (dot) ie
+ * SPDX-FileCopyrightText: 2026 macmarrum (at) outlook (dot) ie
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -48,10 +48,11 @@ class AiClient {
         } else {
             modelName = model
         }
-        return switch (provider.toLowerCase()) {
+        final providerLowerCase = provider.toLowerCase()
+        return switch (providerLowerCase) {
             case ['openai', 'openrouter', 'requesty', 'custom'] -> {
                 def tmout = Duration.ofSeconds(timeout ?: 60)
-                OpenAiChatModel.builder().timeout(tmout).baseUrl(baseUrl ?: AiClient."${provider.toLowerCase()}Url").apiKey(apiKey).modelName(modelName).reasoningEffort(effort.toLowerCase()).build()
+                OpenAiChatModel.builder().timeout(tmout).baseUrl(baseUrl ?: AiClient."${providerLowerCase}Url").apiKey(apiKey).modelName(modelName).reasoningEffort(effort.toLowerCase()).build()
             }
             case 'gemini' -> {
                 def tmout = Duration.ofSeconds(timeout ?: 300)
@@ -73,7 +74,7 @@ class AiClient {
                 builder.build()
             }
             default -> {
-                throw new IllegalArgumentException("provider '${this.provider}' not supported")
+                throw new IllegalArgumentException("provider '${provider}' not supported")
             }
         }
     }
