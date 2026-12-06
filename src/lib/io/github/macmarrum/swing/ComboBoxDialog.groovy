@@ -1,4 +1,4 @@
-// Copyright (C) 2024, 2025  macmarrum (at) outlook (dot) ie
+// SPDX-FileCopyrightText: 2024-2026  macmarrum (at) outlook (dot) ie
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.macmarrum.swing
 
@@ -16,7 +16,7 @@ class ComboBoxDialog {
     /**
      * JDialog with an editable comboBox
      *
-     * @param parent component for {@code locationRelativeTo}, can be null
+     * @param parent component for {@code owner} and/or {@code locationRelativeTo}, can be null
      * @param comboboxEnricher {@link ComboBoxEnricher} (default) or {@link AutoCompletionComboBoxEnricher}
      * @param title window title
      * @param elements an array of combobox elements
@@ -26,7 +26,8 @@ class ComboBoxDialog {
      * @param onCheckboxToggled closure accepting comboBox, checkBox as its arguments - see {@link ComboBoxEnricher}, {@link AutoCompletionComboBoxEnricher}
      */
     ComboBoxDialog(final Component parent, Class comboboxEnricher = null, final String title, final String[] elements, Closure onEntryAccepted, final String message = null, final String checkboxText = null, Closure onCheckboxToggled = null) {
-        dialog = new JDialog()
+        Window owner = parent == null ? null : parent instanceof Window ? parent : SwingUtilities.getWindowAncestor(parent)
+        dialog = new JDialog(owner)
         comboBox = new JComboBox<String>(elements)
         comboBox.editable = true // required for keyListener, which relies on comboBox having its editor component
 
