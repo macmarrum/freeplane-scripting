@@ -1,4 +1,4 @@
-// Copyright (C) 2024  macmarrum (at) outlook (dot) ie
+// SPDX-FileCopyrightText: 2024, 2026  macmarrum (at) outlook (dot) ie
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @ExecutionModes({ON_SINGLE_NODE="/menu_bar/Mac1/CStorage"})
 
@@ -24,11 +24,12 @@ if (!outputDir.exists()) {
     UITools.showMessage("Output directory \n${outputDir}\ndoesn't exist", JOptionPane.ERROR_MESSAGE)
     return
 }
+String outputFile
 if (outputDir == mmFile.parentFile) {
-    UITools.showMessage("Output directory is the same as mind-map directory \n${outputDir}", JOptionPane.ERROR_MESSAGE)
-    return
+    outputFile = new File(mmFile.path.replaceFirst(/\.mm$/, '.ix.mm'))
+} else {
+    outputFile = new File(outputDir, mmFile.name)
 }
-def outputFile = new File(outputDir, mmFile.name)
 
 def xsltFile = new File(c.userDirectory, 'resources/export_mm_1_12_1_to_1_9_13.xslt')
 if (!xsltFile.exists()) {
