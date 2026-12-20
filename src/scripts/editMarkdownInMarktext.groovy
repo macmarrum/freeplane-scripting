@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @ExecutionModes({ON_SINGLE_NODE="/menu_bar/Mac1/Edit"})
 
+
+import groovy.text.SimpleTemplateEngine
+import io.github.macmarrum.freeplane.SyncEditWorker
 import org.freeplane.api.Controller
 import org.freeplane.api.Node
 import org.freeplane.core.ui.components.UITools
@@ -14,14 +17,21 @@ import java.awt.event.ActionListener
 import java.awt.event.KeyEvent
 import java.util.List
 
+import static io.github.macmarrum.freeplane.SyncEditWorker.NodePart
+
 ////// Configuration start //////
 
 // Set it to a full path if need be, e.g. 'C:\\Program Files\\MarkText\\marktext.exe'
 final MARKTEXT_COMMAND = 'marktext'
 
 // When set to true, Freeplane will wait for MarkText to exit.
-// When false, a dialog will appear for the user to confirm the editing has finished.
+// When false, a SyncEditWorker will be executed to synchronize the changes made in MarkText with the node part in Freeplane, and vice versa.
 final WAIT_FOR_MARKTEXT_TO_EXIT = false
+
+final USE_SINGLE_TEMP_FILE_PER_MIND_MAP = false
+
+// If USE_SINGLE_TEMP_FILE_PER_MIND_MAP, MarkText can be launched only once if need be
+final EXECUTE_MARKTEXT_ONLY_ONCE_PER_MIND_MAP = false
 
 // When more than one Markdown-typed node part is found, the selection buttons will be displayed in this order.
 // Remove or comment the ones to be ignored.
@@ -31,8 +41,18 @@ final NODE_PARTS_TO_BE_SEARCHED_FOR_MARKDOWN = [
         NodePart.NOTE,
 ]
 
+// When true, the buttons for node parts with empty content will be displayed after the buttons for node parts with non-empty content.
+// When false, the order of NODE_PARTS_TO_BE_SEARCHED_FOR_MARKDOWN will be preserved.
+final BUTTONS_FOR_EMPTY_PARTS_LAST = true
+
 // When false, the button mnemonic letter is underlined only when Alt is pressed.
 final BUTTON_MNEMONIC_ALWAYS_VISIBLE = true
+
+// The template used to generate a Markdown header that is prepended to the node-part-related text in the temporary file
+// and removed when the text is read back from the temporary file. The template has access to node, nodePart, and tempFile.
+// Set to null to disable the Markdown header.
+//final MARKDOWN_HEADER_TEMPLATE = new SimpleTemplateEngine().createTemplate(':: ${nodePart.name()}  [${node.id}](${node.mindMap.file.toURI()}#${node.id}) ::\n---\n')
+final MARKDOWN_HEADER_TEMPLATE = null
 
 ////// Configuration end //////
 
@@ -99,20 +119,6 @@ static String chooseFromButtons(String title, List<String> labels, Frame owner, 
     return result[0]
 }
 
-enum NodePart {
-    CORE('&CORE'), DETAILS('&DETAILS'), NOTE('NOT&E')
-
-    final String label
-
-    NodePart(String label) {
-        this.label = label
-    }
-
-    String getLabel() {
-        label
-    }
-}
-
 Map<NodePart, String> orderedNodePartToMarkdown = [:]
 NODE_PARTS_TO_BE_SEARCHED_FOR_MARKDOWN.each { nodePart ->
     switch (nodePart) {
@@ -122,37 +128,39 @@ NODE_PARTS_TO_BE_SEARCHED_FOR_MARKDOWN.each { nodePart ->
     }
 }
 String text = null
-NodePart source = null
+NodePart nodePart = null
 if (orderedNodePartToMarkdown.size() == 1) {
-    source = orderedNodePartToMarkdown.find { it.value != null }.key
-    text = orderedNodePartToMarkdown[source]
+    nodePart = orderedNodePartToMarkdown.find { it.value != null }.key
+    text = orderedNodePartToMarkdown[nodePart]
 } else if (orderedNodePartToMarkdown.size() > 1) {
+    if (BUTTONS_FOR_EMPTY_PARTS_LAST) {
+        orderedNodePartToMarkdown = orderedNodePartToMarkdown.findAll { it.value } + orderedNodePartToMarkdown.findAll { !it.value }
+    }
     List<String> labels = orderedNodePartToMarkdown.collect { it.key.label }
     def choice = chooseFromButtons(TITLE, labels, UITools.currentFrame, BUTTON_MNEMONIC_ALWAYS_VISIBLE)
     if (choice) {
-        source = choice as NodePart
-        text = orderedNodePartToMarkdown[source]
+        nodePart = choice as NodePart
+        text = orderedNodePartToMarkdown[nodePart]
+    } else {
+        return
     }
 }
-if (!source) {
-    c.statusInfo = "No Markdown content — ${TITLE}"
+if (!nodePart) {
+    showConfirmDialog("No Markdown content found in the node parts: ${NODE_PARTS_TO_BE_SEARCHED_FOR_MARKDOWN*.name()}")
     return
 }
-def tempFile = File.createTempFile(node.id + '-' + source.name() + '~', '.md')
-tempFile.setText(text, 'UTF-8')
-final cmdArgs = [MARKTEXT_COMMAND, tempFile]
-def editorProcess = cmdArgs.execute()
+def commandArgs = [MARKTEXT_COMMAND, '<tempFile>']
+def singleTempFile = USE_SINGLE_TEMP_FILE_PER_MIND_MAP
+def onlyOnce = EXECUTE_MARKTEXT_ONLY_ONCE_PER_MIND_MAP
+def worker = SyncEditWorker.of(node.mindMap, commandArgs, singleTempFile).withData(node, nodePart, text, MARKDOWN_HEADER_TEMPLATE)
+worker.executeCommand(onlyOnce)
 if (WAIT_FOR_MARKTEXT_TO_EXIT) {
-    editorProcess.waitFor()
-} else {
-    showConfirmDialog('Once you have finished in MarkText (saved and/or closed the temporary file), click OK.', JOptionPane.INFORMATION_MESSAGE)
-}
-def newText = tempFile.getText('UTF-8')
-if (newText != text) {
-    switch (source) {
-        case NodePart.CORE -> node.text = newText
-        case NodePart.NOTE -> node.note = newText
-        case NodePart.DETAILS -> node.details = newText
+    worker.waitForCommandToComplete()
+    def newText = worker.getTempFileTextWithHeaderStripped()
+    if (newText != text) {
+        worker.setNodePartText(newText)
     }
+    worker.deleteTempFile()
+} else {
+    worker.startSync()
 }
-tempFile.delete()
