@@ -1,8 +1,15 @@
 // SPDX-FileCopyrightText: 2026 macmarrum (at) outlook (dot) ie
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @ExecutionModes({ON_SINGLE_NODE="/menu_bar/Mac1/Export"})
-
-
+/*
+ * Exports the current mind map as Dynamic SVG (HTML) to a selected exportDirectory.
+ * Recursively exports each linked (via node.link) mind map to the exportDirectory,
+ * flattening any directory structure of mind-map relations,
+ * so that links are always relative and same-directory.
+ * To rewrite links, uses tempDirectory for mind maps' copies.
+ * Any mind map whose file name (basename) was already exported,
+ * e.g. from a different directory, is skipped.
+ */
 import groovy.transform.SourceURI
 import org.freeplane.api.Controller
 import org.freeplane.api.MindMap
@@ -17,24 +24,22 @@ import java.nio.file.Paths
 
 @SourceURI
 URI sourceUri
-def me = new File(sourceUri)
+final me = new File(sourceUri)
 
 c = c as Controller
 node = node as Node
 
-def exportDirectory = askForDirectory(node.mindMap.file.parentFile)
+final exportDirectory = askForDirectory(node.mindMap.file.parentFile)
 if (!exportDirectory) return
 
-def tempDirectory = Files.createTempDirectory(me.name)
+final tempDirectory = Files.createTempDirectory(me.name)
 
-final INITIALLY_OPEN_MINDMAPS = c.openMindMaps
+final initiallyOpenMindmaps = c.openMindMaps
 
 final EXPORT_TYPE_DESCR = 'Dynamic SVG (HTML) (.html)'
 final OVERWRITE = true
-
-def composeHtmlFile = { String mindMapFileName ->
-    return new File("${exportDirectory}/${mindMapFileName.replaceAll(/\.mm$/, '')}.html")
-}
+final FORCE = true
+final ALLOW_INTERACTIONS = true
 
 final TITLE = 'Export To Dynamic SVG (HTML)'
 def showConfirmDialog = { String message, int messageType = JOptionPane.ERROR_MESSAGE ->
@@ -42,16 +47,21 @@ def showConfirmDialog = { String message, int messageType = JOptionPane.ERROR_ME
     UITools.showConfirmDialog(nodeModel, message, TITLE, JOptionPane.CLOSED_OPTION, messageType)
 }
 
+def closeIfNotInitiallyOpen = { MindMap mindMap ->
+    if (!initiallyOpenMindmaps.contains(mindMap)) {
+        mindMap.close(FORCE, ALLOW_INTERACTIONS)
+    }
+}
+
 def exportedMindMapFiles = []
 def exportRecursively
 exportRecursively = { MindMap mindMap ->
-    final FORCE = true
-    final ALLOW_INTERACTIONS = true
     final mindMapFile = mindMap.file
     if (mindMapFile !in exportedMindMapFiles) {
-        def htmlFile = composeHtmlFile(mindMap.name)
+        def htmlFile = new File("${exportDirectory}/${mindMapFile.name.replaceAll(/\.mm$/, '')}.html")
         if (htmlFile.exists()) {
-            showConfirmDialog("File `${htmlFile}` already exists.\nSkipping `${mindMapFile}`", JOptionPane.WARNING_MESSAGE)
+            showConfirmDialog("File `${htmlFile}` already exists.\nSkipping `${mindMapFile}`\nand its linked mind maps.", JOptionPane.WARNING_MESSAGE)
+            closeIfNotInitiallyOpen(mindMap)
             return
         }
         def tempMindMap = null
@@ -62,6 +72,7 @@ exportRecursively = { MindMap mindMap ->
                     if (choice == JOptionPane.OK_OPTION) mindMap.save(ALLOW_INTERACTIONS)
                 }
                 if (!mindMap.isSaved()) {
+                    closeIfNotInitiallyOpen(mindMap)
                     return
                 } else {
                     def tempMindMapFile = Files.copy(mindMapFile.toPath(), Paths.get(tempDirectory.toString(), mindMapFile.name)).toFile()
@@ -86,13 +97,15 @@ exportRecursively = { MindMap mindMap ->
         }
     }
     mindMap.root.findAll().each {
-        def file = it.link.file
-        if (isMindMap(file) && file !in exportedMindMapFiles) {
-            exportRecursively(c.mapLoader(file).withView().mindMap)
+        def linkedFile = it.link.file
+        if (isMindMap(linkedFile) && linkedFile !in exportedMindMapFiles) {
+            def linkedMindMap = c.mapLoader(linkedFile).withView().mindMap
+            try {
+                exportRecursively(linkedMindMap)
+            } finally {
+                closeIfNotInitiallyOpen(linkedMindMap)
+            }
         }
-    }
-    if (!INITIALLY_OPEN_MINDMAPS.contains(mindMap)) {
-        mindMap.close(FORCE, ALLOW_INTERACTIONS)
     }
 }
 
