@@ -60,7 +60,6 @@ exportRecursively = { MindMap mindMap ->
         def htmlFile = new File("${exportDirectory}/${mindMapFile.name.replaceAll(/\.mm$/, '')}.html")
         if (htmlFile.exists()) {
             showConfirmDialog("File `${htmlFile}` already exists.\nSkipping `${mindMapFile}`\nand its linked mind maps.", JOptionPane.WARNING_MESSAGE)
-            closeIfNotInitiallyOpen(mindMap)
             return
         }
         def tempMindMap = null
@@ -73,7 +72,6 @@ exportRecursively = { MindMap mindMap ->
                     }
                 }
                 if (!mindMap.isSaved()) {
-                    closeIfNotInitiallyOpen(mindMap)
                     return
                 } else {
                     def tempMindMapFile = Files.copy(mindMapFile.toPath(), Paths.get(tempDirectory.toString(), mindMapFile.name)).toFile()
