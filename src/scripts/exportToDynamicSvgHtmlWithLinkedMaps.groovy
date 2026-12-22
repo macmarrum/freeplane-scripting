@@ -53,11 +53,11 @@ def closeIfNotInitiallyOpen = { MindMap mindMap ->
     }
 }
 
-def exportedMindMapFiles = []
+def processedMindMapFiles = []
 def exportRecursively
 exportRecursively = { MindMap mindMap ->
     final mindMapFile = mindMap.file
-    if (mindMapFile !in exportedMindMapFiles) {
+    if (mindMapFile !in processedMindMapFiles) {
         def htmlFile = new File("${exportDirectory}/${mindMapFile.name.replaceAll(/\.mm$/, '')}.html")
         if (htmlFile.exists()) {
             showConfirmDialog("File `${htmlFile}` already exists.\nSkipping `${mindMapFile}`\nand its linked mind maps.", JOptionPane.WARNING_MESSAGE)
@@ -69,7 +69,9 @@ exportRecursively = { MindMap mindMap ->
             if (mindMap.root.find { isMindMap(it.link.file) }) {
                 if (!mindMap.isSaved()) {
                     def choice = showConfirmDialog("Mind map `${mindMap.name}` must be saved before exporting.\nSave it now?", JOptionPane.QUESTION_MESSAGE)
-                    if (choice == JOptionPane.OK_OPTION) mindMap.save(ALLOW_INTERACTIONS)
+                    if (choice == JOptionPane.OK_OPTION) {
+                        mindMap.save(ALLOW_INTERACTIONS)
+                    }
                 }
                 if (!mindMap.isSaved()) {
                     closeIfNotInitiallyOpen(mindMap)
@@ -90,7 +92,7 @@ exportRecursively = { MindMap mindMap ->
             }
             c.export(tempMindMap ?: mindMap, htmlFile, EXPORT_TYPE_DESCR, OVERWRITE)
         } finally {
-            exportedMindMapFiles << mindMapFile
+            processedMindMapFiles << mindMapFile
             if (tempMindMap) {
                 tempMindMap.close(FORCE, ALLOW_INTERACTIONS)
             }
@@ -98,7 +100,7 @@ exportRecursively = { MindMap mindMap ->
     }
     mindMap.root.findAll().each {
         def linkedFile = it.link.file
-        if (isMindMap(linkedFile) && linkedFile !in exportedMindMapFiles) {
+        if (linkedFile !in processedMindMapFiles && isMindMap(linkedFile)) {
             def linkedMindMap = c.mapLoader(linkedFile).withView().mindMap
             try {
                 exportRecursively(linkedMindMap)
