@@ -9,7 +9,7 @@
  * Maps whose basename has already been exported are skipped, including
  * maps with the same filename in different directories.
  */
-import groovy.transform.SourceURI
+
 import org.freeplane.api.Controller
 import org.freeplane.api.MindMap
 import org.freeplane.api.Node
@@ -19,19 +19,12 @@ import org.freeplane.features.map.NodeModel
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import java.nio.file.Files
-import java.nio.file.Paths
-
-@SourceURI
-URI sourceUri
-final me = new File(sourceUri)
 
 c = c as Controller
 node = node as Node
 
 final exportDirectory = askForDirectory(node.mindMap.file.parentFile)
 if (!exportDirectory) return
-
-final tempDirectory = Files.createTempDirectory(me.name)
 
 final initiallyOpenMindmaps = c.openMindMaps
 
@@ -57,12 +50,14 @@ def exportRecursively
 exportRecursively = { MindMap mindMap ->
     final mindMapFile = mindMap.file
     if (mindMapFile !in processedMindMapFiles) {
-        def htmlFile = new File("${exportDirectory}/${mindMapFile.name.replaceAll(/\.mm$/, '')}.html")
+        def mindMapFileStem = mindMapFile.name.replaceAll(/\.mm$/, '')
+        def htmlFile = new File("${exportDirectory}/${mindMapFileStem}.html")
         if (htmlFile.exists()) {
             showConfirmDialog("File `${htmlFile}` already exists.\nSkipping `${mindMapFile}`\nand its linked mind maps, if any.", JOptionPane.WARNING_MESSAGE)
             return
         }
         def tempMindMap = null
+        def tempMindMapFile = null
         try {
             if (mindMap.root.find { isMindMap(it.link.file) }) {
                 if (!mindMap.isSaved()) {
@@ -74,7 +69,8 @@ exportRecursively = { MindMap mindMap ->
                 if (!mindMap.isSaved()) {
                     return
                 } else {
-                    def tempMindMapFile = Files.copy(mindMapFile.toPath(), Paths.get(tempDirectory.toString(), mindMapFile.name)).toFile()
+                    tempMindMapFile = new File(mindMapFile.parent, "${mindMapFileStem}-${UUID.randomUUID()}.mm")
+                    Files.copy(mindMapFile.toPath(), tempMindMapFile.toPath())
                     // println ":: copied to ${tempMindMapFile.path}"
                     tempMindMap = c.mapLoader(tempMindMapFile).withView().mindMap
                     tempMindMap.root.findAll().each { Node n ->
@@ -92,6 +88,9 @@ exportRecursively = { MindMap mindMap ->
             processedMindMapFiles << mindMapFile
             if (tempMindMap) {
                 tempMindMap.close(FORCE, ALLOW_INTERACTIONS)
+            }
+            if (tempMindMapFile) {
+                tempMindMapFile.delete()
             }
         }
     }
@@ -125,8 +124,4 @@ static File askForDirectory(File suggestedFile = null) {
     return fileChooser.getSelectedFile()
 }
 
-try {
-    exportRecursively(node.mindMap)
-} finally {
-    tempDirectory.deleteDir()
-}
+exportRecursively(node.mindMap)
