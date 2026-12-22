@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @ExecutionModes({ON_SINGLE_NODE="/menu_bar/Mac1/Export"})
 /*
- * Exports the current mind map as Dynamic SVG (HTML) to a selected exportDirectory.
- * Recursively exports each linked (via node.link) mind map to the exportDirectory,
- * flattening any directory structure of mind-map relations,
- * so that links are always relative and same-directory.
- * To rewrite links, uses tempDirectory for mind maps' copies.
- * Any mind map whose file name (basename) was already exported,
- * e.g. from a different directory, is skipped.
+ * Exports the current mind map and recursively exports maps linked through
+ * node.link as Dynamic SVG (HTML) files to a selected directory.
+ * All files are placed in that directory, keeping links relative and
+ * same-directory. Temporary copies are used to rewrite links.
+ * Maps whose basename has already been exported are skipped, including
+ * maps with the same filename in different directories.
  */
 import groovy.transform.SourceURI
 import org.freeplane.api.Controller
