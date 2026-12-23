@@ -51,7 +51,7 @@ static String composeExportStem(File mindMapFile) {
 static String calcMindMapPathHash(File mindMapFile) {
     def canonicalPath = mindMapFile.canonicalFile.absolutePath
     def digest = MessageDigest.getInstance('SHA-256')
-        .digest(canonicalPath.getBytes(StandardCharsets.UTF_8))
+            .digest(canonicalPath.getBytes(StandardCharsets.UTF_8))
     def hex = new StringBuilder(10)
     for (int i = 0; i < digest.length && hex.length() < 10; i++) {
         hex.append(String.format('%02x', digest[i] & 0xff))
@@ -70,6 +70,15 @@ static File askForDirectory(File suggestedFile = null) {
         return
     }
     return fileChooser.getSelectedFile()
+}
+
+static boolean hasMindMapLinks(MindMap mindMap) {
+    for (n in mindMap.root.findAll()) {
+        if (isMindMap(n.link.file)) {
+            return true
+        }
+    }
+    return false
 }
 
 def closeIfNotInitiallyOpen = { MindMap mindMap ->
@@ -113,9 +122,9 @@ discoverMindMaps = { MindMap mindMap ->
 discoverMindMaps(node.mindMap)
 
 // One Save-all decision covers every unsaved map in the graph.
-def unsavedMindMaps = discoveredMindMaps.values().findAll { !it.isSaved() }
-if (unsavedMindMaps) {
-    def names = unsavedMindMaps.collect { it.file?.name ?: it.name }.join('\n        ')
+def unsavedMindMapsWithLinks = discoveredMindMaps.values().findAll { !it.isSaved() && hasMindMapLinks(it) }
+if (unsavedMindMapsWithLinks) {
+    def names = unsavedMindMapsWithLinks.collect { it.file?.name ?: it.name }.join('\n        ')
     def choice = showConfirmDialog("""
         The following mind maps have unsaved changes:
 
@@ -127,10 +136,10 @@ if (unsavedMindMaps) {
         return
     }
 
-    unsavedMindMaps.each { MindMap mindMap ->
+    unsavedMindMapsWithLinks.each { MindMap mindMap ->
         mindMap.save(false)
     }
-    def stillUnsaved = unsavedMindMaps.findAll { !it.isSaved() }
+    def stillUnsaved = unsavedMindMapsWithLinks.findAll { !it.isSaved() }
     if (stillUnsaved) {
         def stillUnsavedNames = stillUnsaved.collect { it.file?.name ?: it.name }.join('\n        ')
         showConfirmDialog("""
@@ -190,7 +199,7 @@ exportRecursively = { MindMap mindMap ->
     def tempMindMap = null
     def tempMindMapFile = null
     try {
-        if (mindMap.root.find { isMindMap(it.link.file) }) {
+        if (hasMindMapLinks(mindMap)) {
             tempMindMapFile = new File(mindMapFile.parent, "${mindMapFileStem}-${UUID.randomUUID()}.mm")
             Files.copy(mindMapFile.toPath(), tempMindMapFile.toPath())
             tempMindMap = c.mapLoader(tempMindMapFile).withView().mindMap
