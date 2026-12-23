@@ -7,7 +7,7 @@
  * All files are placed in that directory, keeping links relative and
  * same-directory. Temporary copies are used to rewrite links.
  *
- * Export basenames end with a 10-character hash of the canonical mind-map
+ * Export basenames can end with a 10-character hash of the canonical mind-map
  * path. This keeps names stable when duplicate basenames are encountered.
  */
 
@@ -22,6 +22,9 @@ import javax.swing.JOptionPane
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.security.MessageDigest
+
+/// Set to `true` to ensure stable filenames, e.g. for web publishing
+final ALWAYS_ADD_HASH_TO_EXPORT_BASENAME = false
 
 c = c as Controller
 node = node as Node
@@ -43,20 +46,38 @@ static def isMindMap(File file) {
     return file != null && file.name.toLowerCase().endsWith('.mm') && file.exists()
 }
 
-static String composeExportStem(File mindMapFile) {
+static String composeExportStem(File mindMapFile, boolean addHash) {
     def stem = mindMapFile.name.replaceAll(/(?i)\.mm$/, '')
-    "${stem}-${calcMindMapPathHash(mindMapFile)}"
+    return addHash ? "${stem}-${calcMindMapPathHash(mindMapFile, 10)}" : stem
 }
 
-static String calcMindMapPathHash(File mindMapFile) {
+static String askForExportBasenameStrategy(String duplicateFileNames) {
+    def choices = ['Duplicate filenames only', 'All filenames', 'Abort export'] as Object[]
+    def selected = JOptionPane.showOptionDialog(
+            UITools.currentFrame,
+            "Mind maps with duplicate filenames were found:\n\n${duplicateFileNames}\n\nHow should export basenames be handled?",
+            'Export To Dynamic SVG (HTML)',
+            JOptionPane.DEFAULT_OPTION,
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            choices,
+            choices[0])
+    switch (selected) {
+        case 0: return 'DUPLICATES_ONLY'
+        case 1: return 'ALL'
+        default: return 'ABORT'
+    }
+}
+
+static String calcMindMapPathHash(File mindMapFile, int hashLength) {
     def canonicalPath = mindMapFile.canonicalFile.absolutePath
     def digest = MessageDigest.getInstance('SHA-256')
             .digest(canonicalPath.getBytes(StandardCharsets.UTF_8))
-    def hex = new StringBuilder(10)
-    for (int i = 0; i < digest.length && hex.length() < 10; i++) {
+    def hex = new StringBuilder(hashLength)
+    for (int i = 0; i < digest.length && hex.length() < hashLength; i++) {
         hex.append(String.format('%02x', digest[i] & 0xff))
     }
-    hex.toString()
+    return hex.toString()
 }
 
 static File askForDirectory(File suggestedFile = null) {
@@ -95,7 +116,7 @@ def openMindMap = { File mindMapFile, boolean force = false ->
             mm.file != null && mm.file.canonicalFile == canonicalFile
         }
     }
-    alreadyOpen ?: c.mapLoader(canonicalFile).withView().mindMap
+    return alreadyOpen ?: c.mapLoader(canonicalFile).withView().mindMap
 }
 
 // Preflight the complete reachable graph before changing any files.
@@ -153,6 +174,34 @@ if (unsavedMindMapsWithLinks) {
     }
 }
 
+// Detect duplicate basenames among discovered mind maps
+def basenameToFiles = [:].withDefault { [] }
+discoveredMindMaps.values().each { MindMap mindMap ->
+    def file = mindMap.file
+    if (file) {
+        def stem = file.name.replaceAll(/(?i)\.mm$/, '').toLowerCase()
+        basenameToFiles[stem] << file
+    }
+}
+def duplicateBasenameEntries = basenameToFiles.findAll { it.value.size() > 1 }
+
+def exportBasenameStrategy
+if (ALWAYS_ADD_HASH_TO_EXPORT_BASENAME) {
+    exportBasenameStrategy = 'ALL'
+} else if (duplicateBasenameEntries) {
+    def duplicateFileNames = duplicateBasenameEntries.collect { k, v ->
+        v.collect { it.name }.join(', ')
+    }.join('\n')
+    def strategy = askForExportBasenameStrategy(duplicateFileNames)
+    if (strategy == 'ABORT') {
+        discoveredMindMaps.values().each { closeIfNotInitiallyOpen(it) }
+        return
+    }
+    exportBasenameStrategy = strategy
+} else {
+    exportBasenameStrategy = 'DUPLICATES_ONLY'
+}
+
 // Select a directory and ask once whether all existing exports may be overwritten.
 def exportDirectory = null
 while (true) {
@@ -163,7 +212,11 @@ while (true) {
     }
 
     def existingHtmlFiles = discoveredMindMaps.values().collect { MindMap mindMap ->
-        new File(exportDirectory, "${composeExportStem(mindMap.file)}.html")
+        def file = mindMap.file
+        def stem = file.name.replaceAll(/(?i)\.mm$/, '')
+        def addHash = (exportBasenameStrategy == 'ALL') ||
+                (exportBasenameStrategy == 'DUPLICATES_ONLY' && basenameToFiles[stem.toLowerCase()].size() > 1)
+        new File(exportDirectory, "${composeExportStem(file, addHash)}.html")
     }.findAll { it.exists() }.unique()
 
     if (!existingHtmlFiles) break
@@ -193,7 +246,10 @@ exportRecursively = { MindMap mindMap ->
     def mindMapFileCanonAbs = mindMapFile.canonicalFile.absolutePath
     if (mindMapFileCanonAbs in exportedMindMapFiles) return
 
-    def mindMapFileStem = composeExportStem(mindMapFile)
+    def stem = mindMapFile.name.replaceAll(/(?i)\.mm$/, '')
+    def addHash = (exportBasenameStrategy == 'ALL') ||
+            (exportBasenameStrategy == 'DUPLICATES_ONLY' && basenameToFiles[stem.toLowerCase()].size() > 1)
+    def mindMapFileStem = composeExportStem(mindMapFile, addHash)
     def htmlFile = new File(exportDirectory, "${mindMapFileStem}.html")
 
     def tempMindMap = null
@@ -207,8 +263,11 @@ exportRecursively = { MindMap mindMap ->
             tempMindMap.root.findAll().each { Node linkedNode ->
                 def linkedFile = linkedNode.link.file
                 if (isMindMap(linkedFile)) {
-                    def linkedStem = composeExportStem(linkedFile)
-                    linkedNode.link.uri = new URI(null, "${linkedStem}.mm", null)
+                    def linkedStem = linkedFile.name.replaceAll(/(?i)\.mm$/, '')
+                    def linkedAddHash = (exportBasenameStrategy == 'ALL') ||
+                            (exportBasenameStrategy == 'DUPLICATES_ONLY' && basenameToFiles[linkedStem.toLowerCase()].size() > 1)
+                    def linkedExportStem = composeExportStem(linkedFile, linkedAddHash)
+                    linkedNode.link.uri = new URI(null, "${linkedExportStem}.mm", null)
                 }
             }
         }
