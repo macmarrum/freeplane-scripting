@@ -6,8 +6,9 @@
  * node.link as Dynamic SVG (HTML) files to a selected directory.
  * All files are placed in that directory, keeping links relative and
  * same-directory. Temporary copies are used to rewrite links.
- * Maps whose basename has already been exported are skipped, including
- * maps with the same filename in different directories.
+ * Maps whose basename has already been exported can be overwritten when confirmed,
+ * otherwise they are skipped. It's a precaution for maps
+ * with the same filename in different directories.
  */
 
 import org.freeplane.api.Controller
@@ -34,9 +35,9 @@ final FORCE = true
 final ALLOW_INTERACTIONS = true
 
 final TITLE = 'Export To Dynamic SVG (HTML)'
-def showConfirmDialog = { String message, int messageType = JOptionPane.ERROR_MESSAGE ->
+def showConfirmDialog = { String message, int messageType = JOptionPane.ERROR_MESSAGE, int optionType = JOptionPane.CLOSED_OPTION ->
     NodeModel nodeModel = node.delegate
-    UITools.showConfirmDialog(nodeModel, message, TITLE, JOptionPane.CLOSED_OPTION, messageType)
+    UITools.showConfirmDialog(nodeModel, message, TITLE, optionType, messageType)
 }
 
 def closeIfNotInitiallyOpen = { MindMap mindMap ->
@@ -53,8 +54,14 @@ exportRecursively = { MindMap mindMap ->
         def mindMapFileStem = mindMapFile.name.replaceAll(/\.mm$/, '')
         def htmlFile = new File("${exportDirectory}/${mindMapFileStem}.html")
         if (htmlFile.exists()) {
-            showConfirmDialog("File `${htmlFile}` already exists.\nSkipping `${mindMapFile}`\nand its linked mind maps, if any.", JOptionPane.WARNING_MESSAGE)
-            return
+            def choice = showConfirmDialog("""
+                File `${htmlFile}` already exists.
+                Overwrite it?
+                'No' means skipping `${mindMapFile}`
+                and its linked mind maps, if any.""".stripIndent(true), JOptionPane.QUESTION_MESSAGE, JOptionPane.OK_OPTION)
+            if (choice != JOptionPane.OK_OPTION) {
+                return
+            }
         }
         def tempMindMap = null
         def tempMindMapFile = null
